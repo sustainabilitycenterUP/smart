@@ -33,7 +33,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 # ==== Local Module ====
 from insight_db import init_db, log_upload, get_insight, get_submission_detail
-
+from local_elsevier import classify_elsevier_local
 
 pdfmetrics.registerFont(TTFont("ArialNova", "static/fonts/ArialNova.ttf"))
 pdfmetrics.registerFont(TTFont("ArialNova-Bold", "static/fonts/ArialNova-Bold.ttf"))
@@ -165,58 +165,85 @@ def extract_abstract(text):
 # ------------------ KLASIFIKASI MODEL ------------------
 
 
+# def classify_with_model(abstract, model="elsevier"):
+#     """
+#     Memanggil model SDG berdasarkan pilihan:
+#       - "elsevier" → elsevier-sdg-multi (16 goals, THE)
+#       - "aurora"   → aurora-sdg-multi (17 goals)
+#     """
+#     if model == "aurora":
+#         url = "https://aurora-sdg.labs.vu.nl/classifier/classify/aurora-sdg-multi"
+#     else:
+#         # default ke Elsevier
+#         model = "elsevier"
+#         url = "https://aurora-sdg.labs.vu.nl/classifier/classify/elsevier-sdg-multi"
+
+#     headers = {"Content-Type": "application/json"}
+#     payload = json.dumps({"text": abstract})
+
+#     try:
+#         response = requests.post(
+#             url,
+#             headers=headers,
+#             data=payload,
+#             timeout=30,
+#             allow_redirects=False
+#         )
+#         # response = requests.post(url, headers=headers, data=payload)
+#         if response.status_code == 200:
+#             predictions = response.json().get("predictions", [])
+
+#             all_sdg_scores = {
+#                 p["sdg"]["label"]: round(p["prediction"] * 100, 2)
+#                 for p in predictions
+#             }
+
+#             logging.info(f"✅ SDG Classification ({model}):")
+#             for label, score in sorted(all_sdg_scores.items(), key=lambda x: x[1], reverse=True):
+#                 logging.info(f"- {label}: {score}%")
+
+#             return all_sdg_scores
+#         else:
+#             logging.error(
+#                 "❌ Gagal panggil API SDG "
+#                 f"model={model}, "
+#                 f"status={response.status_code}, "
+#                 f"url={response.url}, "
+#                 f"redirect={response.headers.get('Location')}, "
+#                 f"body={response.text[:500]}"
+#             )
+#             return {}
+#     except Exception as e:
+#         logging.error(
+#             f"❌ Error saat memanggil API SDG model={model}: {str(e)}")
+#         return {}
+
 def classify_with_model(abstract, model="elsevier"):
-    """
-    Memanggil model SDG berdasarkan pilihan:
-      - "elsevier" → elsevier-sdg-multi (16 goals, THE)
-      - "aurora"   → aurora-sdg-multi (17 goals)
-    """
-    if model == "aurora":
-        url = "https://aurora-sdg.labs.vu.nl/classifier/classify/aurora-sdg-multi"
-    else:
-        # default ke Elsevier
-        model = "elsevier"
-        url = "https://aurora-sdg.labs.vu.nl/classifier/classify/elsevier-sdg-multi"
+    if model == "elsevier":
+        try:
+            results = classify_elsevier_local(abstract)
 
-    headers = {"Content-Type": "application/json"}
-    payload = json.dumps({"text": abstract})
+            logging.info("Elsevier local model classification:")
+            for label, score in sorted(
+                results.items(),
+                key=lambda item: item[1],
+                reverse=True
+            ):
+                logging.info("%s: %.2f%%", label, score)
 
-    try:
-        response = requests.post(
-            url,
-            headers=headers,
-            data=payload,
-            timeout=30,
-            allow_redirects=False
-        )
-        # response = requests.post(url, headers=headers, data=payload)
-        if response.status_code == 200:
-            predictions = response.json().get("predictions", [])
+            return results
 
-            all_sdg_scores = {
-                p["sdg"]["label"]: round(p["prediction"] * 100, 2)
-                for p in predictions
-            }
-
-            logging.info(f"✅ SDG Classification ({model}):")
-            for label, score in sorted(all_sdg_scores.items(), key=lambda x: x[1], reverse=True):
-                logging.info(f"- {label}: {score}%")
-
-            return all_sdg_scores
-        else:
-            logging.error(
-                "❌ Gagal panggil API SDG "
-                f"model={model}, "
-                f"status={response.status_code}, "
-                f"url={response.url}, "
-                f"redirect={response.headers.get('Location')}, "
-                f"body={response.text[:500]}"
+        except Exception:
+            logging.exception(
+                "Local Elsevier model classification failed"
             )
             return {}
-    except Exception as e:
-        logging.error(
-            f"❌ Error saat memanggil API SDG model={model}: {str(e)}")
+
+    if model == "aurora":
+        logging.error("Aurora external API is currently unavailable.")
         return {}
+
+    return {}
 
 
 def process_single_pdf(pdf_path, model="elsevier"):
@@ -240,6 +267,13 @@ def process_single_pdf(pdf_path, model="elsevier"):
 def index():
     return "✅ API is running. Use /extract-abstract or /classify-text."
 
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({
+        "status": "ok",
+        "model": "elsevier-local",
+        "goals": 16
+    }), 200
 
 @app.route("/classify-text", methods=["POST"])
 def classify_text_api():
@@ -260,6 +294,12 @@ def classify_text_api():
 
     abstract = text
     sdg_result = classify_with_model(abstract, model=model)
+
+    if not sdg_result:
+        return jsonify({
+            "status": "error",
+            "message": "SDG classification model is unavailable."
+        }), 503
 
     sdg_list = [
         int(sdg.replace("Goal ", ""))
@@ -295,6 +335,14 @@ def extract_abstract_api():
     file.save(file_path)
 
     result = process_single_pdf(file_path, model=model)
+    if result.get("status") != "success" or not result.get("sdg"):
+        if os.path.exists(file_path):
+            os.remove(file_path)
+    
+        return jsonify({
+            "status": "error",
+            "message": "SDG classification model is unavailable."
+        }), 503
 
     sdg_list = []
     if result.get("status") == "success":
