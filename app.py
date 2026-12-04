@@ -33,7 +33,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 # ==== Local Module ====
 from insight_db import init_db, log_upload, get_insight, get_submission_detail
-from local_elsevier import classify_elsevier_local
+# from local_elsevier import classify_elsevier_local
 
 pdfmetrics.registerFont(TTFont("ArialNova", "static/fonts/ArialNova.ttf"))
 pdfmetrics.registerFont(TTFont("ArialNova-Bold", "static/fonts/ArialNova-Bold.ttf"))
