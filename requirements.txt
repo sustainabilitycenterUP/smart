@@ -6,3 +6,9 @@ psycopg2-binary
 reportlab
 fpdf==1.7.2
 requests
+tensorflow==2.10.1
+transformers==4.24.0
+numpy==1.23.5
+h5py==3.7.0
+nltk==3.8.1
+gunicorn==21.2.0
