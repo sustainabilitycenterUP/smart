@@ -182,7 +182,14 @@ def classify_with_model(abstract, model="elsevier"):
     payload = json.dumps({"text": abstract})
 
     try:
-        response = requests.post(url, headers=headers, data=payload)
+        response = requests.post(
+            url,
+            headers=headers,
+            data=payload,
+            timeout=30,
+            allow_redirects=False
+        )
+        # response = requests.post(url, headers=headers, data=payload)
         if response.status_code == 200:
             predictions = response.json().get("predictions", [])
 
@@ -198,7 +205,13 @@ def classify_with_model(abstract, model="elsevier"):
             return all_sdg_scores
         else:
             logging.error(
-                f"❌ Gagal panggil API SDG model={model}: {response.status_code}")
+                "❌ Gagal panggil API SDG "
+                f"model={model}, "
+                f"status={response.status_code}, "
+                f"url={response.url}, "
+                f"redirect={response.headers.get('Location')}, "
+                f"body={response.text[:500]}"
+            )
             return {}
     except Exception as e:
         logging.error(
