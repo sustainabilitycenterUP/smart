@@ -20,4 +20,4 @@ RUN python -m nltk.downloader -d /usr/local/share/nltk_data punkt
 
 COPY . .
 
-CMD ["sh", "-c", "exec gunicorn main:app --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 2 --timeout 300"]
+CMD ["sh", "-c", "exec gunicorn app:app --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 2 --timeout 300"]
